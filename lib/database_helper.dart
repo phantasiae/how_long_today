@@ -57,6 +57,17 @@ class DatabaseHelper {
     return await db.query('worktime', orderBy: 'date DESC');
   }
 
+  Future<Map<String, dynamic>?> getWorkTimeByDate(String date) async {
+    Database db = await database;
+    List<Map<String, dynamic>> results = await db.query(
+      'worktime',
+      where: 'date = ?',
+      whereArgs: [date],
+      limit: 1,
+    );
+    return results.isNotEmpty ? results.first : null;
+  }
+
   Future<int> updateWorkTime(Map<String, dynamic> row) async {
     Database db = await database;
     int id = row['id'];

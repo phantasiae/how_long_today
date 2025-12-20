@@ -55,6 +55,24 @@ class _MyHomePageState extends State<MyHomePage> {
     });
   }
 
+  Future<bool> _confirmOverwrite(String date) async {
+    final existing = await _dbHelper.getWorkTimeByDate(date);
+    if (existing == null) return true;
+
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Confirm Overwrite'),
+            content: Text('A record already exists for $date. Do you want to overwrite it?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Overwrite')),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
   Future<void> _showAddDialog() async {
     _countController.clear();
     return showDialog(
@@ -79,12 +97,15 @@ class _MyHomePageState extends State<MyHomePage> {
               onPressed: () async {
                 final int? count = int.tryParse(_countController.text);
                 if (count != null && count > 0) {
-                  await _dbHelper.insertWorkTime({
-                    'date': DateTime.now().toString().split(' ')[0],
-                    'count': count,
-                  });
-                  Navigator.pop(context);
-                  _refreshWorkTimes();
+                  final date = DateTime.now().toString().split(' ')[0];
+                  if (await _confirmOverwrite(date)) {
+                    await _dbHelper.insertWorkTime({
+                      'date': date,
+                      'count': count,
+                    });
+                    Navigator.pop(context);
+                    _refreshWorkTimes();
+                  }
                 }
               },
               child: const Text('Add'),
@@ -152,12 +173,14 @@ class _MyHomePageState extends State<MyHomePage> {
                   onPressed: () async {
                     final int? count = int.tryParse(_countController.text);
                     if (count != null && count > 0) {
-                      await _dbHelper.insertWorkTime({
-                        'date': _dateController.text,
-                        'count': count,
-                      });
-                      Navigator.pop(context);
-                      _refreshWorkTimes();
+                      if (await _confirmOverwrite(_dateController.text)) {
+                        await _dbHelper.insertWorkTime({
+                          'date': _dateController.text,
+                          'count': count,
+                        });
+                        Navigator.pop(context);
+                        _refreshWorkTimes();
+                      }
                     }
                   },
                   child: const Text('Save'),
