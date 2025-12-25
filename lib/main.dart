@@ -55,6 +55,25 @@ class _MyHomePageState extends State<MyHomePage> {
     });
   }
 
+  String _getMonthKey(String date) {
+    return date.substring(0, 7); // Extracts "YYYY-MM" from "YYYY-MM-DD"
+  }
+
+  String _formatMonth(String monthKey) {
+    try {
+      final parts = monthKey.split('-');
+      final year = parts[0];
+      final monthIndex = int.parse(parts[1]) - 1;
+      const months = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December'
+      ];
+      return '${months[monthIndex]} $year';
+    } catch (e) {
+      return monthKey;
+    }
+  }
+
   Future<bool> _confirmOverwrite(String date) async {
     final existing = await _dbHelper.getWorkTimeByDate(date);
     if (existing == null) return true;
@@ -75,50 +94,10 @@ class _MyHomePageState extends State<MyHomePage> {
 
   Future<void> _showAddDialog() async {
     _countController.clear();
-    return showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Add Work Time (Today)'),
-          content: TextField(
-            controller: _countController,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
-            decoration: const InputDecoration(
-              labelText: 'Count',
-              suffixText: 'hours',
-            ),
-            autofocus: true,
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-            ElevatedButton(
-              onPressed: () async {
-                final int? count = int.tryParse(_countController.text);
-                if (count != null && count > 0) {
-                  final date = DateTime.now().toString().split(' ')[0];
-                  if (await _confirmOverwrite(date)) {
-                    await _dbHelper.insertWorkTime({
-                      'date': date,
-                      'count': count,
-                    });
-                    Navigator.pop(context);
-                    _refreshWorkTimes();
-                  }
-                }
-              },
-              child: const Text('Add'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _showCustomAddDialog() async {
-    _countController.clear();
-    DateTime selectedDate = DateTime.now();
+    DateTime now = DateTime.now();
+    DateTime selectedDate = now.hour < 6 
+        ? now.subtract(const Duration(days: 1)) 
+        : now;
     _dateController.text = selectedDate.toString().split(' ')[0];
 
     return showDialog(
@@ -127,45 +106,40 @@ class _MyHomePageState extends State<MyHomePage> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text('Custom Work Entry'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: _dateController,
-                    readOnly: true,
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
-                    decoration: const InputDecoration(
-                      labelText: 'Date',
-                      suffixIcon: Icon(Icons.calendar_today),
-                    ),
-                    onTap: () async {
-                      final DateTime? picked = await showDatePicker(
-                        context: context,
-                        initialDate: selectedDate,
-                        firstDate: DateTime(2000),
-                        lastDate: DateTime(2101),
-                      );
-                      if (picked != null) {
-                        setState(() {
-                          selectedDate = picked;
-                          _dateController.text = picked.toString().split(' ')[0];
-                        });
-                      }
-                    },
-                  ),
-                  TextField(
-                    controller: _countController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
-                    decoration: const InputDecoration(
-                      labelText: 'Count',
-                      suffixText: 'hours',
-                    ),
-                    autofocus: true,
-                  ),
-                ],
+              title: InkWell(
+                onTap: () async {
+                  final DateTime? picked = await showDatePicker(
+                    context: context,
+                    initialDate: selectedDate,
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime(2101),
+                  );
+                  if (picked != null) {
+                    setState(() {
+                      selectedDate = picked;
+                      _dateController.text = picked.toString().split(' ')[0];
+                    });
+                  }
+                },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_dateController.text),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.calendar_today, size: 18),
+                  ],
+                ),
+              ),
+              content: TextField(
+                controller: _countController,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
+                decoration: const InputDecoration(
+                  labelText: 'Count',
+                  suffixText: 'hours',
+                ),
+                autofocus: true,
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
@@ -173,9 +147,10 @@ class _MyHomePageState extends State<MyHomePage> {
                   onPressed: () async {
                     final int? count = int.tryParse(_countController.text);
                     if (count != null && count > 0) {
-                      if (await _confirmOverwrite(_dateController.text)) {
+                      final date = _dateController.text;
+                      if (await _confirmOverwrite(date)) {
                         await _dbHelper.insertWorkTime({
-                          'date': _dateController.text,
+                          'date': date,
                           'count': count,
                         });
                         Navigator.pop(context);
@@ -183,7 +158,7 @@ class _MyHomePageState extends State<MyHomePage> {
                       }
                     }
                   },
-                  child: const Text('Save'),
+                  child: const Text('Add'),
                 ),
               ],
             );
@@ -269,6 +244,57 @@ class _MyHomePageState extends State<MyHomePage> {
     );
   }
 
+  Future<bool?> _showDeleteConfirmDialog() {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Record'),
+        content: const Text('Are you sure you want to delete this record?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteAllWorkTimes() async {
+    bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete All Records'),
+        content: const Text('Are you sure you want to delete all work time records? This action cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete All', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await _dbHelper.deleteAllWorkTimes();
+      _refreshWorkTimes();
+    }
+  }
+
+  int _calculateMonthlyTotal(List<Map<String, dynamic>> data, String monthKey) {
+    return data
+        .where((item) => _getMonthKey(item['date']) == monthKey)
+        .fold(0, (sum, item) => sum + (item['count'] as int));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -282,9 +308,9 @@ class _MyHomePageState extends State<MyHomePage> {
             onPressed: _refreshWorkTimes,
           ),
           IconButton(
-            icon: const Icon(Icons.more_time),
-            tooltip: 'Custom Entry',
-            onPressed: _showCustomAddDialog,
+            icon: const Icon(Icons.delete_sweep),
+            tooltip: 'Remove All',
+            onPressed: _deleteAllWorkTimes,
           ),
         ],
       ),
@@ -302,61 +328,82 @@ class _MyHomePageState extends State<MyHomePage> {
           final data = snapshot.data!;
           return ListView.separated(
             itemCount: data.length,
-            separatorBuilder: (context, index) => const Divider(height: 1),
+            separatorBuilder: (context, index) {
+              final currentMonth = _getMonthKey(data[index]['date']);
+              final nextMonth = (index + 1 < data.length) ? _getMonthKey(data[index + 1]['date']) : null;
+              // Don't show separator if a header is about to be shown
+              if (currentMonth != nextMonth && nextMonth != null) {
+                return const SizedBox.shrink();
+              }
+              return const Divider(height: 1);
+            },
             itemBuilder: (context, index) {
               final item = data[index];
-              return ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.calendar_today)),
-                title: Text('Date: ${item['date']}'),
-                subtitle: Text.rich(
-                  TextSpan(
-                    text: 'Work: ',
-                    children: [
-                      TextSpan(
-                        text: '${item['count']}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
-                      ),
-                      const TextSpan(text: ' hours'),
-                    ],
-                  ),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, color: Colors.blueAccent),
-                      onPressed: () => _showEditDialog(item),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                      onPressed: () async {
-                        bool? confirm = await showDialog<bool>(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: const Text('Delete Record'),
-                            content: const Text('Are you sure you want to delete this record?'),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(context, false),
-                                child: const Text('Cancel'),
-                              ),
-                              TextButton(
-                                onPressed: () => Navigator.pop(context, true),
-                                child: const Text('Delete', style: TextStyle(color: Colors.red)),
-                              ),
-                            ],
-                          ),
-                        );
+              final monthKey = _getMonthKey(item['date']);
+              final bool showHeader = index == 0 || _getMonthKey(data[index - 1]['date']) != monthKey;
 
-                        if (confirm == true) {
-                          await _dbHelper.deleteWorkTime(item['id']);
-                          _refreshWorkTimes();
-                        }
-                      },
+              Widget listItem = Dismissible(
+                key: Key(item['id'].toString()),
+                direction: DismissDirection.endToStart,
+                background: Container(
+                  color: Colors.red,
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: const Icon(Icons.delete, color: Colors.white),
+                ),
+                confirmDismiss: (direction) => _showDeleteConfirmDialog(),
+                onDismissed: (direction) async {
+                  await _dbHelper.deleteWorkTime(item['id']);
+                  _refreshWorkTimes();
+                },
+                child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.calendar_today)),
+                  title: Text('${item['date']}'),
+                  subtitle: Text.rich(
+                    TextSpan(
+                      text: 'Work: ',
+                      children: [
+                        TextSpan(
+                          text: '${item['count']}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
+                        ),
+                        const TextSpan(text: ' hours'),
+                      ],
                     ),
-                  ],
+                  ),
+                  onLongPress: () => _showEditDialog(item),
                 ),
               );
+
+              if (showHeader) {
+                final total = _calculateMonthlyTotal(data, monthKey);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      color: Colors.grey[200],
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _formatMonth(monthKey),
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87),
+                          ),
+                          Text(
+                            'Total: $total h',
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepPurple),
+                          ),
+                        ],
+                      ),
+                    ),
+                    listItem,
+                  ],
+                );
+              }
+
+              return listItem;
             },
           );
         },

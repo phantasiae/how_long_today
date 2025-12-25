@@ -78,4 +78,9 @@ class DatabaseHelper {
     Database db = await database;
     return await db.delete('worktime', where: 'id = ?', whereArgs: [id]);
   }
+
+  Future<int> deleteAllWorkTimes() async {
+    Database db = await database;
+    return await db.delete('worktime');
+  }
 }
