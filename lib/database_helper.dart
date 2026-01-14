@@ -19,15 +19,15 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'worktime_database.db');
     return await openDatabase(
       path,
-      version: 2, // Incremented version to reflect schema change
+      version: 3, // Incremented version to add remark column
       onCreate: _onCreate,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
-          // If you have existing data and want to keep it while making the column unique,
-          // usually you'd need a more complex migration. 
-          // For a simple fix, we'll recreate the table if it's a dev project.
           await db.execute('DROP TABLE IF EXISTS worktime');
           await _onCreate(db, newVersion);
+        } else if (oldVersion == 2) {
+          // Migration to add remark column
+          await db.execute('ALTER TABLE worktime ADD COLUMN remark TEXT');
         }
       },
     );
@@ -38,7 +38,8 @@ class DatabaseHelper {
       CREATE TABLE worktime (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         date TEXT NOT NULL UNIQUE,
-        count INTEGER NOT NULL
+        count INTEGER NOT NULL,
+        remark TEXT
       )
     ''');
   }
@@ -82,5 +83,18 @@ class DatabaseHelper {
   Future<int> deleteAllWorkTimes() async {
     Database db = await database;
     return await db.delete('worktime');
+  }
+
+  Future<List<String>> getUniqueRemarks() async {
+    Database db = await database;
+    List<Map<String, dynamic>> results = await db.query(
+      'worktime',
+      columns: ['remark'],
+      where: 'remark IS NOT NULL AND remark != ""',
+      distinct: true,
+      orderBy: 'date DESC',
+      limit: 10,
+    );
+    return results.map((item) => item['remark'] as String).toList();
   }
 }

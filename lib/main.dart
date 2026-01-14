@@ -35,6 +35,7 @@ class _MyHomePageState extends State<MyHomePage> {
   late Future<List<Map<String, dynamic>>> _workTimes;
   final TextEditingController _countController = TextEditingController();
   final TextEditingController _dateController = TextEditingController();
+  final TextEditingController _remarkController = TextEditingController();
 
   @override
   void initState() {
@@ -46,6 +47,7 @@ class _MyHomePageState extends State<MyHomePage> {
   void dispose() {
     _countController.dispose();
     _dateController.dispose();
+    _remarkController.dispose();
     super.dispose();
   }
 
@@ -92,13 +94,38 @@ class _MyHomePageState extends State<MyHomePage> {
         false;
   }
 
+  Widget _buildRemarkSuggestions(List<String> suggestions, StateSetter dialogSetState) {
+    if (suggestions.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8.0),
+      child: Wrap(
+        spacing: 8.0,
+        children: suggestions.map((remark) {
+          return ActionChip(
+            label: Text(remark, style: const TextStyle(fontSize: 12)),
+            onPressed: () {
+              dialogSetState(() {
+                _remarkController.text = remark;
+              });
+            },
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Future<void> _showAddDialog() async {
     _countController.clear();
+    _remarkController.clear();
     DateTime now = DateTime.now();
     DateTime selectedDate = now.hour < 6 
         ? now.subtract(const Duration(days: 1)) 
         : now;
     _dateController.text = selectedDate.toString().split(' ')[0];
+    
+    final suggestions = await _dbHelper.getUniqueRemarks();
+
+    if (!mounted) return;
 
     return showDialog(
       context: context,
@@ -130,16 +157,32 @@ class _MyHomePageState extends State<MyHomePage> {
                   ],
                 ),
               ),
-              content: TextField(
-                controller: _countController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
-                decoration: const InputDecoration(
-                  labelText: 'Count',
-                  suffixText: 'hours',
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _countController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
+                      decoration: const InputDecoration(
+                        labelText: 'Count',
+                        suffixText: 'hours',
+                      ),
+                      autofocus: true,
+                    ),
+                    TextField(
+                      controller: _remarkController,
+                      decoration: const InputDecoration(
+                        labelText: 'Remark (Optional)',
+                      ),
+                      textCapitalization: TextCapitalization.sentences,
+                    ),
+                    _buildRemarkSuggestions(suggestions, setState),
+                  ],
                 ),
-                autofocus: true,
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
@@ -152,6 +195,7 @@ class _MyHomePageState extends State<MyHomePage> {
                         await _dbHelper.insertWorkTime({
                           'date': date,
                           'count': count,
+                          'remark': _remarkController.text,
                         });
                         Navigator.pop(context);
                         _refreshWorkTimes();
@@ -171,7 +215,12 @@ class _MyHomePageState extends State<MyHomePage> {
   Future<void> _showEditDialog(Map<String, dynamic> item) async {
     _countController.text = item['count'].toString();
     _dateController.text = item['date'];
+    _remarkController.text = item['remark'] ?? '';
     DateTime selectedDate = DateTime.parse(item['date']);
+    
+    final suggestions = await _dbHelper.getUniqueRemarks();
+
+    if (!mounted) return;
 
     return showDialog(
       context: context,
@@ -180,44 +229,54 @@ class _MyHomePageState extends State<MyHomePage> {
           builder: (context, setState) {
             return AlertDialog(
               title: const Text('Edit Work Entry'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: _dateController,
-                    readOnly: true,
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
-                    decoration: const InputDecoration(
-                      labelText: 'Date',
-                      suffixIcon: Icon(Icons.calendar_today),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _dateController,
+                      readOnly: true,
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
+                      decoration: const InputDecoration(
+                        labelText: 'Date',
+                        suffixIcon: Icon(Icons.calendar_today),
+                      ),
+                      onTap: () async {
+                        final DateTime? picked = await showDatePicker(
+                          context: context,
+                          initialDate: selectedDate,
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2101),
+                        );
+                        if (picked != null) {
+                          setState(() {
+                            selectedDate = picked;
+                            _dateController.text = picked.toString().split(' ')[0];
+                          });
+                        }
+                      },
                     ),
-                    onTap: () async {
-                      final DateTime? picked = await showDatePicker(
-                        context: context,
-                        initialDate: selectedDate,
-                        firstDate: DateTime(2000),
-                        lastDate: DateTime(2101),
-                      );
-                      if (picked != null) {
-                        setState(() {
-                          selectedDate = picked;
-                          _dateController.text = picked.toString().split(' ')[0];
-                        });
-                      }
-                    },
-                  ),
-                  TextField(
-                    controller: _countController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
-                    decoration: const InputDecoration(
-                      labelText: 'Count',
-                      suffixText: 'hours',
+                    TextField(
+                      controller: _countController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
+                      decoration: const InputDecoration(
+                        labelText: 'Count',
+                        suffixText: 'hours',
+                      ),
                     ),
-                    autofocus: true,
-                  ),
-                ],
+                    TextField(
+                      controller: _remarkController,
+                      decoration: const InputDecoration(
+                        labelText: 'Remark (Optional)',
+                      ),
+                      textCapitalization: TextCapitalization.sentences,
+                    ),
+                    _buildRemarkSuggestions(suggestions, setState),
+                  ],
+                ),
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
@@ -229,6 +288,7 @@ class _MyHomePageState extends State<MyHomePage> {
                         'id': item['id'],
                         'date': _dateController.text,
                         'count': count,
+                        'remark': _remarkController.text,
                       });
                       Navigator.pop(context);
                       _refreshWorkTimes();
@@ -331,7 +391,6 @@ class _MyHomePageState extends State<MyHomePage> {
             separatorBuilder: (context, index) {
               final currentMonth = _getMonthKey(data[index]['date']);
               final nextMonth = (index + 1 < data.length) ? _getMonthKey(data[index + 1]['date']) : null;
-              // Don't show separator if a header is about to be shown
               if (currentMonth != nextMonth && nextMonth != null) {
                 return const SizedBox.shrink();
               }
@@ -359,17 +418,27 @@ class _MyHomePageState extends State<MyHomePage> {
                 child: ListTile(
                   leading: const CircleAvatar(child: Icon(Icons.calendar_today)),
                   title: Text('${item['date']}'),
-                  subtitle: Text.rich(
-                    TextSpan(
-                      text: 'Work: ',
-                      children: [
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
                         TextSpan(
-                          text: '${item['count']}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
+                          text: 'Work: ',
+                          children: [
+                            TextSpan(
+                              text: '${item['count']}',
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
+                            ),
+                            const TextSpan(text: ' hours'),
+                          ],
                         ),
-                        const TextSpan(text: ' hours'),
-                      ],
-                    ),
+                      ),
+                      if (item['remark'] != null && item['remark'].toString().isNotEmpty)
+                        Text(
+                          'Remark: ${item['remark']}',
+                          style: TextStyle(color: Colors.grey[600], fontStyle: FontStyle.italic),
+                        ),
+                    ],
                   ),
                   onLongPress: () => _showEditDialog(item),
                 ),
