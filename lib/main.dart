@@ -189,7 +189,7 @@ class _MyHomePageState extends State<MyHomePage> {
                 ElevatedButton(
                   onPressed: () async {
                     final int? count = int.tryParse(_countController.text);
-                    if (count != null && count > 0) {
+                    if (count != null && count >= 0) {
                       final date = _dateController.text;
                       if (await _confirmOverwrite(date)) {
                         await _dbHelper.insertWorkTime({
